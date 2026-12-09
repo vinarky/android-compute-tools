@@ -7,9 +7,10 @@ mkdir -p "$DEPS_PREFIX/lib/pkgconfig" "$DEPS_PREFIX/include" "$WORK_DIR"
 
 NPROC="$(nproc)"
 HOST="aarch64-linux-android"
-COMMON_CFLAGS="-O2 -fPIC -mno-outline-atomics -I$DEPS_PREFIX/include"
-COMMON_CXXFLAGS="-O2 -fPIC -mno-outline-atomics -I$DEPS_PREFIX/include"
+COMMON_CFLAGS="-O2 -fPIC -mno-outline-atomics -I$DEPS_PREFIX/include -I$DEPS_PREFIX/include/freetype2"
+COMMON_CXXFLAGS="-O2 -fPIC -mno-outline-atomics -I$DEPS_PREFIX/include -I$DEPS_PREFIX/include/freetype2"
 COMMON_LDFLAGS="-L$DEPS_PREFIX/lib"
+export CPPFLAGS="-I$DEPS_PREFIX/include -I$DEPS_PREFIX/include/freetype2"
 
 export CC="$TOOLCHAIN_WRAPPER_CC"
 export CXX="$TOOLCHAIN_WRAPPER_CXX"
@@ -29,7 +30,8 @@ if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
     curl -fSL --retry 3 "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz" -o zlib.tar.gz
     tar -xzf zlib.tar.gz && cd zlib-1.3.1
     CFLAGS="$COMMON_CFLAGS" CHOST="$HOST" ./configure --prefix="$DEPS_PREFIX" --static
-    make -j"$NPROC" && make install
+    make -j"$NPROC"
+    make install
   fi
 
   # 2. libpng
@@ -40,7 +42,8 @@ if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
     tar -xf libpng.tar.xz && cd libpng-1.6.44
     ./configure --host="$HOST" --prefix="$DEPS_PREFIX" --disable-shared --enable-static \
       --enable-arm-neon=on CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
-    make -j"$NPROC" && make install
+    make -j"$NPROC"
+    make install
   fi
 
   # 3. OpenSSL
@@ -63,7 +66,8 @@ if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
     tar -xf expat.tar.xz && cd expat-2.6.4
     ./configure --host="$HOST" --prefix="$DEPS_PREFIX" --disable-shared --enable-static \
       --without-examples --without-tests --without-docbook CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
-    make -j"$NPROC" && make install
+    make -j"$NPROC"
+    make install
   fi
 
   # 5. freetype
@@ -77,7 +81,8 @@ if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
       ZLIB_CFLAGS="-I$DEPS_PREFIX/include" ZLIB_LIBS="-L$DEPS_PREFIX/lib -lz" \
       LIBPNG_CFLAGS="-I$DEPS_PREFIX/include" LIBPNG_LIBS="-L$DEPS_PREFIX/lib -lpng16 -lz" \
       CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
-    make -j"$NPROC" && make install
+    make -j"$NPROC"
+    make install
   fi
 
   # 6. fontconfig
@@ -91,7 +96,8 @@ if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
       FREETYPE_CFLAGS="-I$DEPS_PREFIX/include/freetype2" FREETYPE_LIBS="-L$DEPS_PREFIX/lib -lfreetype -lpng16 -lz" \
       EXPAT_CFLAGS="-I$DEPS_PREFIX/include" EXPAT_LIBS="-L$DEPS_PREFIX/lib -lexpat" \
       CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
-    make -j"$NPROC" && make install
+    make -j"$NPROC"
+    make install
   fi
 
   # 7. graphite2
@@ -101,6 +107,7 @@ if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
     curl -fSL --retry 3 "https://github.com/silnrsi/graphite/releases/download/1.3.14/graphite2-1.3.14.tgz" -o graphite2.tgz
     tar -xzf graphite2.tgz && cd graphite2-1.3.14
     cmake -B build -G Ninja \
+      -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
       -DCMAKE_SYSTEM_NAME=Android \
       -DCMAKE_SYSTEM_VERSION="${ANDROID_API}" \
       -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a \
@@ -130,7 +137,8 @@ if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
       ../icu/source/configure --host="$HOST" --prefix="$DEPS_PREFIX" \
       --with-cross-build="$WORK_DIR/icu-host" \
       --enable-static --disable-shared --disable-samples --disable-tests --disable-extras --disable-tools
-    make -j"$NPROC" && make install
+    make -j"$NPROC"
+    make install
   fi
 
   # 9. harfbuzz (with freetype + graphite2 + icu)
