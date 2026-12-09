@@ -110,12 +110,13 @@ jobs:
           export AR_aarch64_linux_android="$NDK_TOOLCHAIN/bin/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN_WRAPPER_CXX"
           export PKG_CONFIG_ALLOW_CROSS=1
+          export PKG_CONFIG_ALL_STATIC=1
           export PKG_CONFIG_LIBDIR="$DEPS/lib/pkgconfig"
           export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig"
           export OPENSSL_DIR="$DEPS"
           export OPENSSL_STATIC=1
           export TECTONIC_DEP_BACKEND=pkg-config
-          export RUSTFLAGS="-C link-arg=-L$DEPS/lib"
+          export RUSTFLAGS="-C link-arg=-L$DEPS/lib -C link-arg=-lexpat"
           if grep -q "external-harfbuzz" Cargo.toml; then
             FEAT_FLAG="--features external-harfbuzz"
           else
