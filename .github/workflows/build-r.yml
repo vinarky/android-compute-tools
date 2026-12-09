@@ -37,7 +37,13 @@ jobs:
           cat <<EOF > /tmp/r-android-clang
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt")]
+          args = []
+          for a in sys.argv[1:]:
+              if a in ("-lgcc", "-lpthread", "-lrt"):
+                  continue
+              args.append(a)
+              if a == "-lreadline":
+                  args.extend(["-lncurses", "-ltinfo"])
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
