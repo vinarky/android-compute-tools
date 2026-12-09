@@ -18,6 +18,7 @@ env:
   JQ_TAG: "jq-1.8.2"
   ZSTD_TAG: "v1.6.0"
   MAKE_VER: "4.4.1"
+  COREUTILS_TAG: "0.13.0"
 
 jobs:
   build-terminal-utils:
@@ -348,8 +349,73 @@ jobs:
           name: cmake-aarch64
           path: ~/cmake-aarch64.tar.gz
 
+  build-coreutils:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Rust for aarch64-linux-android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Set up NDK linker wrapper
+        run: |
+          NDK="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CC_BIN="$NDK/bin/aarch64-linux-android${ANDROID_API}-clang"
+          API_LIB="$NDK/sysroot/usr/lib/aarch64-linux-android/${ANDROID_API}"
+          RT_LIB="$($CC_BIN --print-libgcc-file-name)"
+          cat <<EOF > /tmp/ndkc
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CC_BIN", ["$CC_BIN", *extra, *args, *tail])
+          EOF
+          chmod +x /tmp/ndkc
+          echo "NDK=$NDK" >> $GITHUB_ENV
+
+      - name: Restore Cargo cache for coreutils
+        id: cache-cu
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: coreutils-cargo-v1-${{ env.COREUTILS_TAG }}
+
+      - name: Build uutils/coreutils $COREUTILS_TAG
+        run: |
+          git clone --depth 1 --branch "$COREUTILS_TAG" https://github.com/uutils/coreutils.git /tmp/cu
+          cd /tmp/cu
+          CC_aarch64_linux_android=/tmp/ndkc \
+          AR_aarch64_linux_android="$NDK/bin/llvm-ar" \
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/tmp/ndkc \
+          cargo build --release --target aarch64-linux-android --features unix
+          mkdir -p "$HOME/cu-dist/bin"
+          cp target/aarch64-linux-android/release/coreutils "$HOME/cu-dist/bin/coreutils"
+          "$NDK/bin/llvm-strip" --strip-unneeded "$HOME/cu-dist/bin/coreutils"
+          file "$HOME/cu-dist/bin/coreutils"
+          tar -czf "$HOME/coreutils-aarch64.tar.gz" -C "$HOME/cu-dist" .
+
+      - name: Save Cargo cache for coreutils
+        if: always() && steps.cache-cu.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: coreutils-cargo-v1-${{ env.COREUTILS_TAG }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coreutils-aarch64
+          path: ~/coreutils-aarch64.tar.gz
+
   publish-cli-bundle:
-    needs: [build-terminal-utils, build-net-vcs, build-cmake]
+    needs: [build-terminal-utils, build-net-vcs, build-cmake, build-coreutils]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -364,6 +430,7 @@ jobs:
           tar -xzf artifacts/terminal-utils-aarch64/terminal-utils.tar.gz -C bundle
           tar -xzf artifacts/net-vcs-aarch64/net-vcs.tar.gz -C bundle
           tar -xzf artifacts/cmake-aarch64/cmake-aarch64.tar.gz -C bundle
+          tar -xzf artifacts/coreutils-aarch64/coreutils-aarch64.tar.gz -C bundle
           # Normalize bin/ and usr/bin/
           mkdir -p bundle/usr/bin
           if [ -d bundle/bin ]; then cp -an bundle/bin/* bundle/usr/bin/ || true; rm -rf bundle/bin; fi
