@@ -253,7 +253,6 @@ jobs:
           cd /tmp/nv
           curl -fSL --retry 3 "https://github.com/git/git/archive/refs/tags/${GIT_TAG}.tar.gz" -o git.tar.gz
           tar -xzf git.tar.gz && cd "git-${GIT_TAG#v}"
-          CFLAGS="$CFLAGS -include /tmp/git_android_compat.h"
           cat <<'EOF' > /tmp/git_android_compat.h
           #pragma once
           #ifndef PTHREAD_CANCEL_DISABLE
@@ -283,6 +282,7 @@ jobs:
             --without-pam --disable-strip --disable-etc-default-login \
             --without-openssl-header-check \
             ac_cv_func_endgrent=yes ac_cv_func_getgrent=no
+          sed -i '/#define __sentinel__/d' config.h defines.h || true
           make -j"$NPROC" ssh scp sftp ssh-keygen ssh-add ssh-agent
           cp ssh scp sftp ssh-keygen ssh-add ssh-agent "$DIST/bin/"
 
@@ -344,7 +344,9 @@ jobs:
             mkdir -p "cmake-${CMAKE_TAG#v}/Utilities/cmlibarchive/contrib/android/include"
             echo "#pragma once" > "cmake-${CMAKE_TAG#v}/Utilities/cmlibarchive/contrib/android/include/android_lf.h"
           fi
-          sed -i '1i #define _GNU_SOURCE' "cmake-${CMAKE_TAG#v}/Utilities/cmlibuv/src/unix/core.c"
+          for f in "cmake-${CMAKE_TAG#v}"/Utilities/cmlibuv/src/unix/*.c; do
+            sed -i '1i #define _GNU_SOURCE' "$f"
+          done
           cmake -S "cmake-${CMAKE_TAG#v}" -B build -G Ninja \
             -DCMAKE_SYSTEM_NAME=Android -DCMAKE_SYSTEM_VERSION="$ANDROID_API" \
             -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a -DCMAKE_ANDROID_NDK="$ANDROID_NDK_LATEST_HOME" \
