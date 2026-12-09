@@ -99,7 +99,7 @@ jobs:
 
           # Build host R first (needed during cross-compile to byte-compile base packages)
           mkdir -p build-host && cd build-host
-          ../configure --without-x --without-recommended-packages --disable-java --without-ICU \
+          CC=gcc CXX=g++ FC=gfortran F77=gfortran ../configure --without-x --without-recommended-packages --disable-java --without-ICU \
             --with-readline=no --disable-openmp
           make -j"$(nproc)"
           cd ..
