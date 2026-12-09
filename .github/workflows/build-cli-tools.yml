@@ -285,6 +285,7 @@ jobs:
           sed -i 's/^[[:space:]]*#[[:space:]]*define[[:space:]]\+__sentinel__.*//' config.h defines.h openbsd-compat/*.h || true
           sed -i 's/= bzero;/= (void (*)(void *, size_t))0;/' openbsd-compat/explicit_bzero.c || true
           python3 -c 'p="openbsd-compat/explicit_bzero.c"; s=open(p).read(); s="#include <string.h>\nstatic void android_bzero(void *ptr, size_t n){memset(ptr,0,n);}\n"+s.replace("(void (*)(void *, size_t))0", "android_bzero"); open(p,"w").write(s)'
+          python3 -c 'p="openbsd-compat/getrrsetbyname.c"; s=open(p).read(); hdr="#include \"includes.h\"\n#include \"getrrsetbyname.h\"\n#ifndef RES_INIT\nint getrrsetbyname(const char *h, unsigned int c, unsigned int t, unsigned int f, struct rrsetinfo **r) { (void)h;(void)c;(void)t;(void)f;(void)r; return ERRSET_FAIL; }\nvoid freerrset(struct rrsetinfo *r) { (void)r; }\n#else\n"; open(p,"w").write(hdr+s+"\n#endif\n")'
           make -j"$NPROC" ssh scp sftp ssh-keygen ssh-add ssh-agent
           cp ssh scp sftp ssh-keygen ssh-add ssh-agent "$DIST/bin/"
 
