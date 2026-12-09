@@ -44,7 +44,7 @@ jobs:
           cat <<EOF > /tmp/ndkc
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc" and not a.startswith("--target=")]
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread") and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -55,7 +55,7 @@ jobs:
           cat <<EOF > /tmp/ndkcxx
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc" and not a.startswith("--target=")]
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread") and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -171,7 +171,7 @@ jobs:
           cat <<EOF > /tmp/ndkc
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc" and not a.startswith("--target=")]
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread") and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -313,7 +313,7 @@ jobs:
           cat <<EOF > /tmp/ndkc
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc" and not a.startswith("--target=")]
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread") and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -324,7 +324,7 @@ jobs:
           cat <<EOF > /tmp/ndkcxx
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc" and not a.startswith("--target=")]
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread") and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -344,6 +344,7 @@ jobs:
             mkdir -p "cmake-${CMAKE_TAG#v}/Utilities/cmlibarchive/contrib/android/include"
             echo "#pragma once" > "cmake-${CMAKE_TAG#v}/Utilities/cmlibarchive/contrib/android/include/android_lf.h"
           fi
+          sed -i 's/defined(_GNU_SOURCE)/defined(_GNU_SOURCE) \&\& !defined(__ANDROID__)/g' "cmake-${CMAKE_TAG#v}/Utilities/cmzstd/lib/dictBuilder/cover.c"
           cmake -S "cmake-${CMAKE_TAG#v}" -B build -G Ninja \
             -DCMAKE_SYSTEM_NAME=Android -DCMAKE_SYSTEM_VERSION="$ANDROID_API" \
             -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a -DCMAKE_ANDROID_NDK="$ANDROID_NDK_LATEST_HOME" \
@@ -381,7 +382,7 @@ jobs:
           cat <<EOF > /tmp/ndkc
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc" and not a.startswith("--target=")]
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread") and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -408,7 +409,7 @@ jobs:
           CC_aarch64_linux_android=/tmp/ndkc \
           AR_aarch64_linux_android="$NDK/bin/llvm-ar" \
           CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/tmp/ndkc \
-          cargo build --release --target aarch64-linux-android --features unix
+          cargo build --release --target aarch64-linux-android --no-default-features --features "base32 base64 basename cat chmod cksum comm cp cut date dd df dirname du echo env expr factor false fmt fold groups head id install kill ln ls md5sum mkdir mktemp mv nice nohup od paste printenv printf pwd readlink realpath rm rmdir seq sha256sum shred shuf sleep sort split stat stty sum tee test timeout touch tr true truncate tty uname uniq wc whoami yes"
           mkdir -p "$HOME/cu-dist/bin"
           cp target/aarch64-linux-android/release/coreutils "$HOME/cu-dist/bin/coreutils"
           "$NDK/bin/llvm-strip" --strip-unneeded "$HOME/cu-dist/bin/coreutils"
