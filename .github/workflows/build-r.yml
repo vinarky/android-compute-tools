@@ -142,6 +142,7 @@ jobs:
             --with-lapack="-lopenblas" \
             r_cv_header_zlib_h=yes \
             r_cv_have_bzlib=yes \
+            ac_cv_lib_bz2_BZ2_bzlibVersion=yes \
             r_cv_have_lzma=yes \
             r_cv_have_pcre2=yes \
             r_cv_have_curl728=yes \
