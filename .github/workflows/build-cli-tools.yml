@@ -281,7 +281,7 @@ jobs:
             --with-ssl-dir="$DEPS" --with-zlib="$DEPS" \
             --without-pam --disable-strip --disable-etc-default-login \
             --without-openssl-header-check \
-            ac_cv_func_endgrent=yes ac_cv_func_getgrent=no
+            ac_cv_func_endgrent=yes ac_cv_func_getgrent=no ac_cv_func_bzero=yes
           sed -i 's/^[[:space:]]*#[[:space:]]*define[[:space:]]\+__sentinel__.*//' config.h defines.h openbsd-compat/*.h || true
           make -j"$NPROC" ssh scp sftp ssh-keygen ssh-add ssh-agent
           cp ssh scp sftp ssh-keygen ssh-add ssh-agent "$DIST/bin/"
@@ -358,8 +358,13 @@ jobs:
             -DBUILD_CursesDialog=OFF \
             -DBUILD_TESTING=OFF \
             -DCMAKE_INSTALL_PREFIX=/usr
-          cmake --build build -j"$(nproc)"
-          DESTDIR="$HOME/cmake-dist" cmake --install build --strip
+          cmake --build build --target cmake ctest -j"$(nproc)"
+          VER_MM="${CMAKE_TAG#v}"
+          VER_MM="${VER_MM%.*}"
+          mkdir -p "$HOME/cmake-dist/usr/bin" "$HOME/cmake-dist/usr/share/cmake-${VER_MM}"
+          cp build/bin/cmake build/bin/ctest "$HOME/cmake-dist/usr/bin/"
+          "$NDK/bin/llvm-strip" --strip-unneeded "$HOME/cmake-dist/usr/bin/cmake" "$HOME/cmake-dist/usr/bin/ctest"
+          cp -a "cmake-${CMAKE_TAG#v}/Modules" "cmake-${CMAKE_TAG#v}/Templates" "$HOME/cmake-dist/usr/share/cmake-${VER_MM}/"
           file "$HOME/cmake-dist/usr/bin/cmake"
           tar -czf "$HOME/cmake-aarch64.tar.gz" -C "$HOME/cmake-dist" .
 
