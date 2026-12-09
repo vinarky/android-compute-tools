@@ -44,7 +44,7 @@ jobs:
           cat <<EOF > /tmp/ndkc
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread") and not a.startswith("--target=")]
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt") and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -55,7 +55,7 @@ jobs:
           cat <<EOF > /tmp/ndkcxx
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread") and not a.startswith("--target=")]
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt") and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -171,7 +171,7 @@ jobs:
           cat <<EOF > /tmp/ndkc
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread") and not a.startswith("--target=")]
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt") and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -282,7 +282,7 @@ jobs:
             --without-pam --disable-strip --disable-etc-default-login \
             --without-openssl-header-check \
             ac_cv_func_endgrent=yes ac_cv_func_getgrent=no
-          sed -i '/__sentinel__/d' config.h defines.h openbsd-compat/*.h || true
+          sed -i 's/^[[:space:]]*#[[:space:]]*define[[:space:]]\+__sentinel__.*//' config.h defines.h openbsd-compat/*.h || true
           make -j"$NPROC" ssh scp sftp ssh-keygen ssh-add ssh-agent
           cp ssh scp sftp ssh-keygen ssh-add ssh-agent "$DIST/bin/"
 
@@ -313,7 +313,7 @@ jobs:
           cat <<EOF > /tmp/ndkc
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread") and not a.startswith("--target=")]
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt") and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -324,7 +324,7 @@ jobs:
           cat <<EOF > /tmp/ndkcxx
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread") and not a.startswith("--target=")]
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt") and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -385,7 +385,7 @@ jobs:
           cat <<EOF > /tmp/ndkc
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread") and not a.startswith("--target=")]
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt") and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
