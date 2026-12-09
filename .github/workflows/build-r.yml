@@ -144,7 +144,7 @@ jobs:
             r_cv_func_malloc_works=yes \
             r_cv_prog_fc_r_works=yes \
             ac_cv_func_mmap_fixed_mapped=yes \
-            r_cv_zlibsok=yes
+            r_cv_zlibsok=yes || { echo "=== DEPS ==="; ls -la "$DEPS/lib" "$DEPS/include"; echo "=== CONFIG.LOG ==="; grep -B 5 -A 25 "BZ2_bzlibVersion" config.log || tail -n 120 config.log; exit 1; }
 
           # Use host R_EXE for building base library docs/bytecode
           make -j"$(nproc)" R_EXE="/tmp/r-src/R-${R_VER}/build-host/bin/R"
