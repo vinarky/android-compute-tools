@@ -92,7 +92,7 @@ if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
     curl -fSL --retry 3 "https://www.freedesktop.org/software/fontconfig/release/fontconfig-2.15.0.tar.xz" -o fontconfig.tar.xz
     tar -xf fontconfig.tar.xz && cd fontconfig-2.15.0
     ./configure --host="$HOST" --prefix="$DEPS_PREFIX" --disable-shared --enable-static \
-      --disable-docs --disable-nls --sysconfdir=/etc --localstatedir=/var \
+      --disable-docs --disable-nls --sysconfdir="$DEPS_PREFIX/etc" --localstatedir="$DEPS_PREFIX/var" \
       FREETYPE_CFLAGS="-I$DEPS_PREFIX/include/freetype2" FREETYPE_LIBS="-L$DEPS_PREFIX/lib -lfreetype -lpng16 -lz" \
       EXPAT_CFLAGS="-I$DEPS_PREFIX/include" EXPAT_LIBS="-L$DEPS_PREFIX/lib -lexpat" \
       CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
