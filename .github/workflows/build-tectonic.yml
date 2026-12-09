@@ -6,7 +6,7 @@ on:
       tectonic_version:
         description: "Tectonic git tag"
         required: false
-        default: "tectonic@0.15.0"
+        default: "tectonic@0.17.0"
 
 permissions:
   contents: write
