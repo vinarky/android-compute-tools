@@ -16,8 +16,10 @@ export CXX="$TOOLCHAIN_WRAPPER_CXX"
 export AR="$NDK_TOOLCHAIN/bin/llvm-ar"
 export RANLIB="$NDK_TOOLCHAIN/bin/llvm-ranlib"
 export STRIP="$NDK_TOOLCHAIN/bin/llvm-strip"
+export PKG_CONFIG=pkg-config
 export PKG_CONFIG_LIBDIR="$DEPS_PREFIX/lib/pkgconfig"
 export PKG_CONFIG_PATH="$DEPS_PREFIX/lib/pkgconfig"
+export PATH="$DEPS_PREFIX/bin:$PATH"
 
 if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
   # 1. zlib
