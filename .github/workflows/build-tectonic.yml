@@ -1,0 +1,158 @@
+name: Build Android Tectonic (LaTeX)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tectonic_version:
+        description: "Tectonic git tag"
+        required: false
+        default: "tectonic@0.15.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-tectonic:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_API: "28"
+      TECTONIC_TAG: ${{ github.event.inputs.tectonic_version || 'tectonic@0.15.0' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config cmake ninja-build meson curl xz-utils gperf python3 file
+
+      - name: Set up Rust for aarch64-linux-android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Set up NDK linker wrappers & fast sanity check
+        run: |
+          NDK_TOOLCHAIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CC_BIN="$NDK_TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang"
+          CXX_BIN="$NDK_TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang++"
+          API_LIB="$NDK_TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${ANDROID_API}"
+          RT_LIB="$($CC_BIN --print-libgcc-file-name)"
+
+          cat <<EOF > /tmp/tectonic-android-clang
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CC_BIN", ["$CC_BIN", *extra, *args, *tail])
+          EOF
+          cat <<EOF > /tmp/tectonic-android-clang++
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CXX_BIN", ["$CXX_BIN", *extra, *args, *tail])
+          EOF
+          chmod +x /tmp/tectonic-android-clang /tmp/tectonic-android-clang++
+
+          # Fast C/C++ -nodefaultlibs link sanity check
+          echo '#include <iostream>
+          int main() { std::cout << "ok" << std::endl; return 0; }' > /tmp/t_check.cpp
+          /tmp/tectonic-android-clang++ -c /tmp/t_check.cpp -o /tmp/t_check.o
+          /tmp/tectonic-android-clang++ /tmp/t_check.o -nodefaultlibs -o /tmp/t_check
+          file /tmp/t_check
+          rm -f /tmp/t_check.cpp /tmp/t_check.o /tmp/t_check
+
+          echo "NDK_TOOLCHAIN=$NDK_TOOLCHAIN" >> $GITHUB_ENV
+          echo "TOOLCHAIN_WRAPPER_CC=/tmp/tectonic-android-clang" >> $GITHUB_ENV
+          echo "TOOLCHAIN_WRAPPER_CXX=/tmp/tectonic-android-clang++" >> $GITHUB_ENV
+
+      - name: Restore cached Tectonic dependencies
+        id: cache-deps
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/tectonic-deps
+          key: tectonic-deps-api28-v1-${{ hashFiles('scripts/build_tectonic_deps.sh') }}
+
+      - name: Build Tectonic static dependencies
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        run: bash scripts/build_tectonic_deps.sh
+
+      - name: Save Tectonic dependencies cache
+        if: always() && steps.cache-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/tectonic-deps
+          key: tectonic-deps-api28-v1-${{ hashFiles('scripts/build_tectonic_deps.sh') }}
+
+      - name: Restore Cargo cache for Tectonic
+        id: cache-cargo
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: tectonic-cargo-v1-${{ env.TECTONIC_TAG }}
+
+      - name: Build Tectonic for aarch64-linux-android
+        run: |
+          DEPS="$HOME/tectonic-deps"
+          git clone --depth 1 --branch "$TECTONIC_TAG" https://github.com/tectonic-typesetting/tectonic.git /tmp/tectonic-src
+          cd /tmp/tectonic-src
+          export CC_aarch64_linux_android="$TOOLCHAIN_WRAPPER_CC"
+          export CXX_aarch64_linux_android="$TOOLCHAIN_WRAPPER_CXX"
+          export AR_aarch64_linux_android="$NDK_TOOLCHAIN/bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN_WRAPPER_CXX"
+          export PKG_CONFIG_ALLOW_CROSS=1
+          export PKG_CONFIG_LIBDIR="$DEPS/lib/pkgconfig"
+          export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig"
+          export OPENSSL_DIR="$DEPS"
+          export OPENSSL_STATIC=1
+          export TECTONIC_DEP_BACKEND=pkg-config
+          export RUSTFLAGS="-C link-arg=-L$DEPS/lib"
+          cargo build --release --target aarch64-linux-android
+
+          mkdir -p "$HOME/tectonic-dist/bin"
+          cp target/aarch64-linux-android/release/tectonic "$HOME/tectonic-dist/bin/tectonic"
+          "$NDK_TOOLCHAIN/bin/llvm-strip" --strip-unneeded "$HOME/tectonic-dist/bin/tectonic"
+          file "$HOME/tectonic-dist/bin/tectonic"
+          readelf -d "$HOME/tectonic-dist/bin/tectonic" | grep NEEDED || true
+          cd "$HOME/tectonic-dist"
+          tar -czf "$HOME/tectonic-aarch64-linux-android.tar.gz" .
+          ls -lh "$HOME/tectonic-aarch64-linux-android.tar.gz"
+
+      - name: Save Cargo cache for Tectonic
+        if: always() && steps.cache-cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: tectonic-cargo-v1-${{ env.TECTONIC_TAG }}
+
+      - name: Upload Tectonic artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tectonic-aarch64-android
+          path: ~/tectonic-aarch64-linux-android.tar.gz
+
+      - name: Publish Tectonic to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="tectonic-android-arm64"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$HOME/tectonic-aarch64-linux-android.tar.gz" --clobber -R "${{ github.repository }}"
+          else
+            gh release create "$TAG" "$HOME/tectonic-aarch64-linux-android.tar.gz" \
+              -R "${{ github.repository }}" \
+              --title "Tectonic LaTeX Engine for Android ARM64" \
+              --notes "Statically-linked Tectonic ($TECTONIC_TAG) for aarch64-linux-android (API 28+)."
+          fi
