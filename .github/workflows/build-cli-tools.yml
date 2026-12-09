@@ -283,6 +283,7 @@ jobs:
             --without-openssl-header-check \
             ac_cv_func_endgrent=yes ac_cv_func_getgrent=no ac_cv_func_bzero=yes
           sed -i 's/^[[:space:]]*#[[:space:]]*define[[:space:]]\+__sentinel__.*//' config.h defines.h openbsd-compat/*.h || true
+          sed -i '1i #include <strings.h>' openbsd-compat/explicit_bzero.c || true
           make -j"$NPROC" ssh scp sftp ssh-keygen ssh-add ssh-agent
           cp ssh scp sftp ssh-keygen ssh-add ssh-agent "$DIST/bin/"
 
