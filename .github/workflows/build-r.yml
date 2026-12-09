@@ -119,7 +119,7 @@ jobs:
           export FFLAGS="-O2 -fPIC"
           export CPPFLAGS="-I$DEPS/include"
           export LDFLAGS="-L$DEPS/lib -L$GFORTRAN_LIBDIR -Wl,-rpath,\$ORIGIN/../lib -Wl,-rpath,\$ORIGIN/../../lib"
-          export LIBS="-lgfortran -ltinfo -lssl -lcrypto -lz -lm"
+          export LIBS="-lgfortran -lncurses -ltinfo -lssl -lcrypto -lz -lm"
 
           echo "=== Test linking libbz2.a ==="
           echo '#include <bzlib.h>
@@ -157,8 +157,8 @@ jobs:
           RC=$?
           set -e
           if [ "$RC" -ne 0 ]; then
-            echo "=== CONFIG.LOG BZ2 ==="
-            grep -B 5 -A 30 "BZ2_bzlibVersion" config.log || tail -n 120 config.log
+            echo "=== CONFIG.LOG ERROR ==="
+            grep -B 5 -A 25 "rl_callback_read_char" config.log || grep -B 20 -A 5 "configure: error:" config.log || tail -n 120 config.log
             exit "$RC"
           fi
 
