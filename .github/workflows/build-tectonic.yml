@@ -79,18 +79,17 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/tectonic-deps
-          key: tectonic-deps-api28-v1-${{ hashFiles('scripts/build_tectonic_deps.sh') }}
+          key: tectonic-deps-api28-v2-${{ hashFiles('scripts/build_tectonic_deps.sh') }}
 
       - name: Build Tectonic static dependencies
-        if: steps.cache-deps.outputs.cache-hit != 'true'
         run: bash scripts/build_tectonic_deps.sh
 
       - name: Save Tectonic dependencies cache
-        if: always() && steps.cache-deps.outputs.cache-hit != 'true'
+        if: steps.cache-deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/tectonic-deps
-          key: tectonic-deps-api28-v1-${{ hashFiles('scripts/build_tectonic_deps.sh') }}
+          key: tectonic-deps-api28-v2-${{ hashFiles('scripts/build_tectonic_deps.sh') }}
 
       - name: Restore Cargo cache for Tectonic
         id: cache-cargo
