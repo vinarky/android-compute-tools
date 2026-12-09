@@ -1,0 +1,381 @@
+name: Build Android CLI & Build Tools
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  ANDROID_API: "28"
+  CURL_TAG: "curl-8_23_0"
+  GIT_TAG: "v2.56.1"
+  OPENSSH_TAG: "V_10_6_P2"
+  CMAKE_TAG: "v4.5.1"
+  NINJA_TAG: "v1.13.2"
+  PKGCONF_TAG: "pkgconf-3.0.11"
+  RIPGREP_TAG: "16.0.0"
+  JQ_TAG: "jq-1.8.2"
+  ZSTD_TAG: "v1.6.0"
+  MAKE_VER: "4.4.1"
+
+jobs:
+  build-terminal-utils:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build meson pkg-config curl xz-utils autoconf automake libtool python3 file
+
+      - name: Set up Rust for aarch64-linux-android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Set up NDK wrappers & sanity check
+        run: |
+          NDK="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CC_BIN="$NDK/bin/aarch64-linux-android${ANDROID_API}-clang"
+          CXX_BIN="$NDK/bin/aarch64-linux-android${ANDROID_API}-clang++"
+          API_LIB="$NDK/sysroot/usr/lib/aarch64-linux-android/${ANDROID_API}"
+          RT_LIB="$($CC_BIN --print-libgcc-file-name)"
+          cat <<EOF > /tmp/ndkc
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CC_BIN", ["$CC_BIN", *extra, *args, *tail])
+          EOF
+          cat <<EOF > /tmp/ndkcxx
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CXX_BIN", ["$CXX_BIN", *extra, *args, *tail])
+          EOF
+          chmod +x /tmp/ndkc /tmp/ndkcxx
+          echo 'int main(){return 0;}' > /tmp/t.c
+          /tmp/ndkc /tmp/t.c -o /tmp/t && file /tmp/t && rm -f /tmp/t.c /tmp/t
+          echo "NDK=$NDK" >> $GITHUB_ENV
+
+      - name: Build make, ninja, pkgconf, jq, zstd, sqlite3, ripgrep
+        run: |
+          DIST="$HOME/cli-utils-dist"
+          mkdir -p "$DIST/bin" /tmp/u
+          export CC=/tmp/ndkc CXX=/tmp/ndkcxx AR="$NDK/bin/llvm-ar" RANLIB="$NDK/bin/llvm-ranlib" STRIP="$NDK/bin/llvm-strip"
+          export CFLAGS="-O2 -fPIC -mno-outline-atomics" CXXFLAGS="-O2 -fPIC -mno-outline-atomics"
+          NPROC="$(nproc)"
+
+          echo "=== GNU Make $MAKE_VER ==="
+          cd /tmp/u
+          curl -fSL --retry 3 "https://ftpmirror.gnu.org/make/make-${MAKE_VER}.tar.gz" -o make.tar.gz
+          tar -xzf make.tar.gz && cd "make-${MAKE_VER}"
+          ./configure --host=aarch64-linux-android --prefix="$DIST" --disable-nls
+          make -j"$NPROC" && cp make "$DIST/bin/make"
+
+          echo "=== Ninja $NINJA_TAG ==="
+          cd /tmp/u
+          git clone --depth 1 --branch "$NINJA_TAG" https://github.com/ninja-build/ninja.git
+          cmake -S ninja -B ninja-build -G Ninja \
+            -DCMAKE_SYSTEM_NAME=Android -DCMAKE_SYSTEM_VERSION="$ANDROID_API" \
+            -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a -DCMAKE_ANDROID_NDK="$ANDROID_NDK_LATEST_HOME" \
+            -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build ninja-build -j"$NPROC"
+          cp ninja-build/ninja "$DIST/bin/ninja"
+
+          echo "=== pkgconf $PKGCONF_TAG ==="
+          cd /tmp/u
+          git clone --depth 1 --branch "$PKGCONF_TAG" https://github.com/pkgconf/pkgconf.git
+          cat <<EOF > /tmp/meson-cross.txt
+          [binaries]
+          c = '$CC'
+          ar = '$AR'
+          strip = '$STRIP'
+          [host_machine]
+          system = 'android'
+          cpu_family = 'aarch64'
+          cpu = 'aarch64'
+          endian = 'little'
+          EOF
+          meson setup pkgconf-build pkgconf --cross-file /tmp/meson-cross.txt --default-library=static -Dtests=disabled
+          ninja -C pkgconf-build -j"$NPROC"
+          cp pkgconf-build/pkgconf "$DIST/bin/pkgconf"
+          ln -sf pkgconf "$DIST/bin/pkg-config"
+
+          echo "=== jq $JQ_TAG ==="
+          cd /tmp/u
+          curl -fSL --retry 3 "https://github.com/jqlang/jq/releases/download/${JQ_TAG}/${JQ_TAG}.tar.gz" -o jq.tar.gz
+          tar -xzf jq.tar.gz && cd "$JQ_TAG"
+          ./configure --host=aarch64-linux-android --prefix="$DIST" --disable-shared --enable-static --with-oniguruma=builtin --disable-docs
+          make -j"$NPROC" LDFLAGS="-all-static" || make -j"$NPROC"
+          cp jq "$DIST/bin/jq"
+
+          echo "=== zstd $ZSTD_TAG ==="
+          cd /tmp/u
+          curl -fSL --retry 3 "https://github.com/facebook/zstd/releases/download/${ZSTD_TAG}/zstd-${ZSTD_TAG#v}.tar.gz" -o zstd.tar.gz
+          tar -xzf zstd.tar.gz && cd "zstd-${ZSTD_TAG#v}"
+          make -j"$NPROC" -C programs zstd CC="$CC" AR="$AR" CFLAGS="$CFLAGS" LDFLAGS=""
+          cp programs/zstd "$DIST/bin/zstd"
+
+          echo "=== sqlite3 (latest) ==="
+          cd /tmp/u
+          SQLITE_PATH="$(curl -fsSL https://www.sqlite.org/download.html | grep -oE '[0-9]{4}/sqlite-autoconf-[0-9]+\.tar\.gz' | head -n1)"
+          curl -fSL --retry 3 "https://www.sqlite.org/${SQLITE_PATH}" -o sqlite.tar.gz
+          tar -xzf sqlite.tar.gz && cd sqlite-autoconf-*
+          "$CC" $CFLAGS -DSQLITE_THREADSAFE=1 shell.c sqlite3.c -o "$DIST/bin/sqlite3" -ldl -lm
+
+          echo "=== ripgrep $RIPGREP_TAG ==="
+          cd /tmp/u
+          git clone --depth 1 --branch "$RIPGREP_TAG" https://github.com/BurntSushi/ripgrep.git
+          cd ripgrep
+          CC_aarch64_linux_android="$CC" AR_aarch64_linux_android="$AR" \
+            CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC" \
+            cargo build --release --target aarch64-linux-android
+          cp target/aarch64-linux-android/release/rg "$DIST/bin/rg"
+
+          find "$DIST/bin" -type f ! -type l -exec "$STRIP" --strip-unneeded {} + 2>/dev/null || true
+          file "$DIST/bin/"*
+          tar -czf "$HOME/terminal-utils.tar.gz" -C "$DIST" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: terminal-utils-aarch64
+          path: ~/terminal-utils.tar.gz
+
+  build-net-vcs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl xz-utils autoconf automake gettext python3 file
+
+      - name: Set up NDK wrappers
+        run: |
+          NDK="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CC_BIN="$NDK/bin/aarch64-linux-android${ANDROID_API}-clang"
+          CXX_BIN="$NDK/bin/aarch64-linux-android${ANDROID_API}-clang++"
+          API_LIB="$NDK/sysroot/usr/lib/aarch64-linux-android/${ANDROID_API}"
+          RT_LIB="$($CC_BIN --print-libgcc-file-name)"
+          cat <<EOF > /tmp/ndkc
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CC_BIN", ["$CC_BIN", *extra, *args, *tail])
+          EOF
+          chmod +x /tmp/ndkc
+          echo "NDK=$NDK" >> $GITHUB_ENV
+
+      - name: Restore cached net/vcs deps
+        id: cache-net-deps
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/net-deps
+          key: net-deps-api28-v1
+
+      - name: Build static zlib, openssl, expat
+        run: |
+          DEPS="$HOME/net-deps"
+          if [ ! -f "$DEPS/.done" ]; then
+            mkdir -p "$DEPS" /tmp/nd && cd /tmp/nd
+            export CC=/tmp/ndkc AR="$NDK/bin/llvm-ar" RANLIB="$NDK/bin/llvm-ranlib"
+            CFLAGS="-O2 -fPIC -mno-outline-atomics"
+            NPROC="$(nproc)"
+
+            curl -fSL --retry 3 "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz" -o zlib.tar.gz
+            tar -xzf zlib.tar.gz && cd zlib-1.3.1
+            CFLAGS="$CFLAGS" CHOST=aarch64-linux-android ./configure --prefix="$DEPS" --static
+            make -j"$NPROC" && make install
+
+            cd /tmp/nd
+            curl -fSL --retry 3 "https://github.com/openssl/openssl/releases/download/openssl-3.4.1/openssl-3.4.1.tar.gz" -o openssl.tar.gz
+            tar -xzf openssl.tar.gz && cd openssl-3.4.1
+            PATH="$NDK/bin:$PATH" ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME" \
+              ./Configure android-arm64 -D__ANDROID_API__="$ANDROID_API" --prefix="$DEPS" --libdir=lib no-shared no-tests
+            PATH="$NDK/bin:$PATH" ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME" make -j"$NPROC"
+            PATH="$NDK/bin:$PATH" ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME" make install_sw
+
+            cd /tmp/nd
+            curl -fSL --retry 3 "https://github.com/libexpat/libexpat/releases/download/R_2_6_4/expat-2.6.4.tar.xz" -o expat.tar.xz
+            tar -xf expat.tar.xz && cd expat-2.6.4
+            ./configure --host=aarch64-linux-android --prefix="$DEPS" --disable-shared --enable-static --without-examples --without-tests CFLAGS="$CFLAGS"
+            make -j"$NPROC" && make install
+            touch "$DEPS/.done"
+          fi
+
+      - name: Save net/vcs deps cache
+        if: steps.cache-net-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/net-deps
+          key: net-deps-api28-v1
+
+      - name: Build curl, git, openssh
+        run: |
+          DEPS="$HOME/net-deps"
+          DIST="$HOME/net-vcs-dist"
+          mkdir -p "$DIST/bin" /tmp/nv
+          export CC=/tmp/ndkc AR="$NDK/bin/llvm-ar" RANLIB="$NDK/bin/llvm-ranlib" STRIP="$NDK/bin/llvm-strip"
+          export CFLAGS="-O2 -fPIC -mno-outline-atomics -I$DEPS/include"
+          export LDFLAGS="-L$DEPS/lib"
+          NPROC="$(nproc)"
+
+          echo "=== curl $CURL_TAG ==="
+          cd /tmp/nv
+          curl -fSL --retry 3 "https://github.com/curl/curl/releases/download/${CURL_TAG}/curl-${CURL_TAG#curl-}.tar.xz" | tr '_' '.' >/dev/null || true
+          CVER="${CURL_TAG#curl-}"
+          CVER="${CVER//_/.}"
+          curl -fSL --retry 3 "https://github.com/curl/curl/releases/download/${CURL_TAG}/curl-${CVER}.tar.xz" -o curl.tar.xz
+          tar -xf curl.tar.xz && cd "curl-${CVER}"
+          ./configure --host=aarch64-linux-android --prefix="$DEPS" --disable-shared --enable-static \
+            --with-openssl="$DEPS" --with-zlib="$DEPS" --without-libpsl --without-libidn2 --without-brotli --without-zstd \
+            --with-ca-fallback
+          make -j"$NPROC" && make install
+          cp "$DEPS/bin/curl" "$DIST/bin/curl"
+
+          echo "=== git $GIT_TAG ==="
+          cd /tmp/nv
+          curl -fSL --retry 3 "https://github.com/git/git/archive/refs/tags/${GIT_TAG}.tar.gz" -o git.tar.gz
+          tar -xzf git.tar.gz && cd "git-${GIT_TAG#v}"
+          make -j"$NPROC" \
+            CC="$CC" AR="$AR" \
+            CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS" \
+            CURLDIR="$DEPS" OPENSSLDIR="$DEPS" ZLIB_PATH="$DEPS" EXPATDIR="$DEPS" \
+            CURL_LIBCURL="-lcurl -lssl -lcrypto -lz" \
+            NO_GETTEXT=YesPlease NO_TCLTK=YesPlease NO_PERL=YesPlease NO_PYTHON=YesPlease \
+            NO_INSTALL_HARDLINKS=YesPlease NO_ICONV=YesPlease \
+            ac_cv_fread_reads_directories=no ac_cv_snprintf_returns_bogus=no \
+            prefix=/usr DESTDIR="$DIST" install
+
+          echo "=== openssh $OPENSSH_TAG ==="
+          cd /tmp/nv
+          curl -fSL --retry 3 "https://github.com/openssh/openssh-portable/archive/refs/tags/${OPENSSH_TAG}.tar.gz" -o openssh.tar.gz
+          tar -xzf openssh.tar.gz && cd "openssh-portable-${OPENSSH_TAG}"
+          autoreconf -fi
+          ./configure --host=aarch64-linux-android --prefix=/usr \
+            --with-ssl-dir="$DEPS" --with-zlib="$DEPS" \
+            --without-pam --disable-strip --disable-etc-default-login \
+            --without-openssl-header-check \
+            ac_cv_func_endgrent=yes ac_cv_func_getgrent=no
+          make -j"$NPROC" ssh scp sftp ssh-keygen ssh-add ssh-agent
+          cp ssh scp sftp ssh-keygen ssh-add ssh-agent "$DIST/bin/"
+
+          find "$DIST" -type f -exec "$STRIP" --strip-unneeded {} + 2>/dev/null || true
+          file "$DIST/bin/curl" "$DIST/bin/ssh" "$DIST/usr/bin/git"
+          tar -czf "$HOME/net-vcs.tar.gz" -C "$DIST" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: net-vcs-aarch64
+          path: ~/net-vcs.tar.gz
+
+  build-cmake:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build curl xz-utils python3 file
+
+      - name: Set up NDK wrappers
+        run: |
+          NDK="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CC_BIN="$NDK/bin/aarch64-linux-android${ANDROID_API}-clang"
+          CXX_BIN="$NDK/bin/aarch64-linux-android${ANDROID_API}-clang++"
+          API_LIB="$NDK/sysroot/usr/lib/aarch64-linux-android/${ANDROID_API}"
+          RT_LIB="$($CC_BIN --print-libgcc-file-name)"
+          cat <<EOF > /tmp/ndkc
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CC_BIN", ["$CC_BIN", *extra, *args, *tail])
+          EOF
+          cat <<EOF > /tmp/ndkcxx
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CXX_BIN", ["$CXX_BIN", *extra, *args, *tail])
+          EOF
+          chmod +x /tmp/ndkc /tmp/ndkcxx
+          echo "NDK=$NDK" >> $GITHUB_ENV
+
+      - name: Build CMake $CMAKE_TAG for aarch64-linux-android
+        run: |
+          mkdir -p /tmp/cm && cd /tmp/cm
+          curl -fSL --retry 3 "https://github.com/Kitware/CMake/releases/download/${CMAKE_TAG}/cmake-${CMAKE_TAG#v}.tar.gz" -o cmake.tar.gz
+          tar -xzf cmake.tar.gz
+          cmake -S "cmake-${CMAKE_TAG#v}" -B build -G Ninja \
+            -DCMAKE_SYSTEM_NAME=Android -DCMAKE_SYSTEM_VERSION="$ANDROID_API" \
+            -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a -DCMAKE_ANDROID_NDK="$ANDROID_NDK_LATEST_HOME" \
+            -DCMAKE_C_COMPILER=/tmp/ndkc -DCMAKE_CXX_COMPILER=/tmp/ndkcxx \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_USE_OPENSSL=OFF \
+            -DBUILD_CursesDialog=OFF \
+            -DBUILD_TESTING=OFF \
+            -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build -j"$(nproc)"
+          DESTDIR="$HOME/cmake-dist" cmake --install build --strip
+          file "$HOME/cmake-dist/usr/bin/cmake"
+          tar -czf "$HOME/cmake-aarch64.tar.gz" -C "$HOME/cmake-dist" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cmake-aarch64
+          path: ~/cmake-aarch64.tar.gz
+
+  publish-cli-bundle:
+    needs: [build-terminal-utils, build-net-vcs, build-cmake]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Combine and publish CLI & Build Tools to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p bundle
+          tar -xzf artifacts/terminal-utils-aarch64/terminal-utils.tar.gz -C bundle
+          tar -xzf artifacts/net-vcs-aarch64/net-vcs.tar.gz -C bundle
+          tar -xzf artifacts/cmake-aarch64/cmake-aarch64.tar.gz -C bundle
+          # Normalize bin/ and usr/bin/
+          mkdir -p bundle/usr/bin
+          if [ -d bundle/bin ]; then cp -an bundle/bin/* bundle/usr/bin/ || true; rm -rf bundle/bin; fi
+          tar -czf cli-tools-aarch64-linux-android.tar.gz -C bundle .
+          ls -lh cli-tools-aarch64-linux-android.tar.gz
+
+          TAG="cli-tools-android-arm64"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" cli-tools-aarch64-linux-android.tar.gz --clobber -R "${{ github.repository }}"
+          else
+            gh release create "$TAG" cli-tools-aarch64-linux-android.tar.gz \
+              -R "${{ github.repository }}" \
+              --title "Android ARM64 CLI & Build Tools Bundle" \
+              --notes "Latest cross-compiled git ($GIT_TAG), curl ($CURL_TAG), openssh ($OPENSSH_TAG), cmake ($CMAKE_TAG), ninja ($NINJA_TAG), make ($MAKE_VER), pkgconf ($PKGCONF_TAG), ripgrep ($RIPGREP_TAG), jq ($JQ_TAG), zstd ($ZSTD_TAG), sqlite3 for aarch64-linux-android."
+          fi
