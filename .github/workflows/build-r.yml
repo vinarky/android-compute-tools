@@ -120,6 +120,12 @@ jobs:
           export LDFLAGS="-L$DEPS/lib -L$GFORTRAN_LIBDIR -Wl,-rpath,\$ORIGIN/../lib -Wl,-rpath,\$ORIGIN/../../lib"
           export LIBS="-lgfortran -ltinfo -lssl -lcrypto -lz -lm"
 
+          echo "=== Test linking libbz2.a ==="
+          echo '#include <bzlib.h>
+          int main(){ return BZ2_bzlibVersion() != 0 ? 0 : 1; }' > /tmp/test_bz2.c
+          "$CC" $CFLAGS $CPPFLAGS $LDFLAGS /tmp/test_bz2.c -lbz2 $LIBS -o /tmp/test_bz2
+          rm -f /tmp/test_bz2.c /tmp/test_bz2
+
           ../configure \
             --host=aarch64-linux-android \
             --prefix=/usr \
