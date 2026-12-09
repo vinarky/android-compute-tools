@@ -44,7 +44,7 @@ jobs:
           cat <<EOF > /tmp/ndkc
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          args = [a for a in sys.argv[1:] if a != "-lgcc" and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -55,7 +55,7 @@ jobs:
           cat <<EOF > /tmp/ndkcxx
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          args = [a for a in sys.argv[1:] if a != "-lgcc" and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -171,7 +171,7 @@ jobs:
           cat <<EOF > /tmp/ndkc
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          args = [a for a in sys.argv[1:] if a != "-lgcc" and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -253,9 +253,19 @@ jobs:
           cd /tmp/nv
           curl -fSL --retry 3 "https://github.com/git/git/archive/refs/tags/${GIT_TAG}.tar.gz" -o git.tar.gz
           tar -xzf git.tar.gz && cd "git-${GIT_TAG#v}"
+          CFLAGS="$CFLAGS -include /tmp/git_android_compat.h"
+          cat <<'EOF' > /tmp/git_android_compat.h
+          #pragma once
+          #ifndef PTHREAD_CANCEL_DISABLE
+          #define PTHREAD_CANCEL_DISABLE 0
+          #endif
+          #ifndef pthread_setcancelstate
+          #define pthread_setcancelstate(s, o) (0)
+          #endif
+          EOF
           make -j"$NPROC" \
             CC="$CC" AR="$AR" \
-            CFLAGS="$CFLAGS -DPTHREAD_CANCEL_DISABLE=0 -Dpthread_setcancelstate(s,o)=0" LDFLAGS="$LDFLAGS" \
+            CFLAGS="$CFLAGS -include /tmp/git_android_compat.h" LDFLAGS="$LDFLAGS" \
             CURLDIR="$DEPS" OPENSSLDIR="$DEPS" ZLIB_PATH="$DEPS" EXPATDIR="$DEPS" \
             CURL_LIBCURL="-lcurl -lssl -lcrypto -lz" \
             NO_GETTEXT=YesPlease NO_TCLTK=YesPlease NO_PERL=YesPlease NO_PYTHON=YesPlease \
@@ -303,7 +313,7 @@ jobs:
           cat <<EOF > /tmp/ndkc
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          args = [a for a in sys.argv[1:] if a != "-lgcc" and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -314,7 +324,7 @@ jobs:
           cat <<EOF > /tmp/ndkcxx
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          args = [a for a in sys.argv[1:] if a != "-lgcc" and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
@@ -338,6 +348,7 @@ jobs:
             -DCMAKE_SYSTEM_NAME=Android -DCMAKE_SYSTEM_VERSION="$ANDROID_API" \
             -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a -DCMAKE_ANDROID_NDK="$ANDROID_NDK_LATEST_HOME" \
             -DCMAKE_C_COMPILER=/tmp/ndkc -DCMAKE_CXX_COMPILER=/tmp/ndkcxx \
+            -DCMAKE_C_FLAGS="-D_GNU_SOURCE" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_USE_OPENSSL=OFF \
             -DBUILD_CursesDialog=OFF \
@@ -370,7 +381,7 @@ jobs:
           cat <<EOF > /tmp/ndkc
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          args = [a for a in sys.argv[1:] if a != "-lgcc" and not a.startswith("--target=")]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
