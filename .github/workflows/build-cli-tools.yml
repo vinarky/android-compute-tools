@@ -282,7 +282,7 @@ jobs:
             --without-pam --disable-strip --disable-etc-default-login \
             --without-openssl-header-check \
             ac_cv_func_endgrent=yes ac_cv_func_getgrent=no
-          sed -i '/__sentinel__/d' config.h openbsd-compat/*.h || true
+          sed -i '/__sentinel__/d' config.h defines.h openbsd-compat/*.h || true
           make -j"$NPROC" ssh scp sftp ssh-keygen ssh-add ssh-agent
           cp ssh scp sftp ssh-keygen ssh-add ssh-agent "$DIST/bin/"
 
@@ -348,6 +348,7 @@ jobs:
             sed -i '1i #define _GNU_SOURCE' "$f"
           done
           sed -i '1i #define pthread_setaffinity_np(t,s,c) sched_setaffinity(0,(s),(c))' "cmake-${CMAKE_TAG#v}/Utilities/cmlibuv/src/unix/process.c"
+          sed -i 's/STREQUAL "Linux"/MATCHES "^(Linux|Android)$"/g; s/MATCHES "Linux"/MATCHES "Linux|Android"/g' "cmake-${CMAKE_TAG#v}/Utilities/cmlibuv/CMakeLists.txt"
           cmake -S "cmake-${CMAKE_TAG#v}" -B build -G Ninja \
             -DCMAKE_SYSTEM_NAME=Android -DCMAKE_SYSTEM_VERSION="$ANDROID_API" \
             -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a -DCMAKE_ANDROID_NDK="$ANDROID_NDK_LATEST_HOME" \
