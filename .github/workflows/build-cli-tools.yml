@@ -269,7 +269,7 @@ jobs:
             CURLDIR="$DEPS" OPENSSLDIR="$DEPS" ZLIB_PATH="$DEPS" EXPATDIR="$DEPS" \
             CURL_LIBCURL="-lcurl -lssl -lcrypto -lz" \
             NO_GETTEXT=YesPlease NO_TCLTK=YesPlease NO_PERL=YesPlease NO_PYTHON=YesPlease \
-            NO_INSTALL_HARDLINKS=YesPlease NO_ICONV=YesPlease \
+            NO_INSTALL_HARDLINKS=YesPlease NO_ICONV=YesPlease NO_RUST=YesPlease \
             ac_cv_fread_reads_directories=no ac_cv_snprintf_returns_bogus=no \
             prefix=/usr DESTDIR="$DIST" install
 
@@ -344,12 +344,11 @@ jobs:
             mkdir -p "cmake-${CMAKE_TAG#v}/Utilities/cmlibarchive/contrib/android/include"
             echo "#pragma once" > "cmake-${CMAKE_TAG#v}/Utilities/cmlibarchive/contrib/android/include/android_lf.h"
           fi
-          sed -i 's/defined(_GNU_SOURCE)/defined(_GNU_SOURCE) \&\& !defined(__ANDROID__)/g' "cmake-${CMAKE_TAG#v}/Utilities/cmzstd/lib/dictBuilder/cover.c"
+          sed -i '1i #define _GNU_SOURCE' "cmake-${CMAKE_TAG#v}/Utilities/cmlibuv/src/unix/core.c"
           cmake -S "cmake-${CMAKE_TAG#v}" -B build -G Ninja \
             -DCMAKE_SYSTEM_NAME=Android -DCMAKE_SYSTEM_VERSION="$ANDROID_API" \
             -DCMAKE_ANDROID_ARCH_ABI=arm64-v8a -DCMAKE_ANDROID_NDK="$ANDROID_NDK_LATEST_HOME" \
             -DCMAKE_C_COMPILER=/tmp/ndkc -DCMAKE_CXX_COMPILER=/tmp/ndkcxx \
-            -DCMAKE_C_FLAGS="-D_GNU_SOURCE" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_USE_OPENSSL=OFF \
             -DBUILD_CursesDialog=OFF \
