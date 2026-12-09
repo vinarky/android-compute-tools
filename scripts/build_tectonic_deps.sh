@@ -74,6 +74,8 @@ if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
     tar -xf freetype.tar.xz && cd freetype-2.13.3
     ./configure --host="$HOST" --prefix="$DEPS_PREFIX" --disable-shared --enable-static \
       --with-zlib=yes --with-png=yes --with-harfbuzz=no --with-bzip2=no --with-brotli=no \
+      ZLIB_CFLAGS="-I$DEPS_PREFIX/include" ZLIB_LIBS="-L$DEPS_PREFIX/lib -lz" \
+      LIBPNG_CFLAGS="-I$DEPS_PREFIX/include" LIBPNG_LIBS="-L$DEPS_PREFIX/lib -lpng16 -lz" \
       CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
     make -j"$NPROC" && make install
   fi
@@ -86,6 +88,8 @@ if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
     tar -xf fontconfig.tar.xz && cd fontconfig-2.15.0
     ./configure --host="$HOST" --prefix="$DEPS_PREFIX" --disable-shared --enable-static \
       --disable-docs --disable-nls --sysconfdir=/etc --localstatedir=/var \
+      FREETYPE_CFLAGS="-I$DEPS_PREFIX/include/freetype2" FREETYPE_LIBS="-L$DEPS_PREFIX/lib -lfreetype -lpng16 -lz" \
+      EXPAT_CFLAGS="-I$DEPS_PREFIX/include" EXPAT_LIBS="-L$DEPS_PREFIX/lib -lexpat" \
       CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
     make -j"$NPROC" && make install
   fi
