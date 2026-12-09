@@ -44,7 +44,7 @@ jobs:
               args.append(a)
               if a == "-lreadline":
                   args.extend(["-lncurses", "-ltinfo"])
-          extra = ["-mno-outline-atomics"]
+          extra = ["-mno-outline-atomics", "-include", "stdint.h"]
           tail = []
           if not any(f in args for f in ("-c", "-E", "-S", "-M", "-MM", "-r")):
               extra.append("-L$API_LIB")
@@ -55,7 +55,7 @@ jobs:
           #!/usr/bin/env python3
           import os, sys
           args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt")]
-          extra = ["-mno-outline-atomics"]
+          extra = ["-mno-outline-atomics", "-include", "stdint.h"]
           tail = []
           if not any(f in args for f in ("-c", "-E", "-S", "-M", "-MM", "-r")):
               extra.append("-L$API_LIB")
