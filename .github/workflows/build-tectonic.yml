@@ -116,7 +116,13 @@ jobs:
           export OPENSSL_STATIC=1
           export TECTONIC_DEP_BACKEND=pkg-config
           export RUSTFLAGS="-C link-arg=-L$DEPS/lib"
-          cargo build --release --target aarch64-linux-android
+          if grep -q "external-harfbuzz" Cargo.toml; then
+            FEAT_FLAG="--features external-harfbuzz"
+          else
+            FEAT_FLAG=""
+            git submodule update --init --depth 1
+          fi
+          cargo build --release --target aarch64-linux-android $FEAT_FLAG
 
           mkdir -p "$HOME/tectonic-dist/bin"
           cp target/aarch64-linux-android/release/tectonic "$HOME/tectonic-dist/bin/tectonic"
