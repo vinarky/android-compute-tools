@@ -1,0 +1,175 @@
+name: Build Android R (r-base)
+
+on:
+  workflow_dispatch:
+    inputs:
+      r_version:
+        description: "GNU R version"
+        required: false
+        default: "4.6.2"
+
+permissions:
+  contents: write
+
+jobs:
+  build-r:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_API: "28"
+      R_VER: ${{ github.event.inputs.r_version || '4.6.2' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config curl xz-utils bzip2 gfortran texinfo file
+
+      - name: Set up NDK wrappers, android-gfortran & fast sanity check
+        run: |
+          NDK_TOOLCHAIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CC_BIN="$NDK_TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang"
+          CXX_BIN="$NDK_TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang++"
+          API_LIB="$NDK_TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${ANDROID_API}"
+          RT_LIB="$($CC_BIN --print-libgcc-file-name)"
+
+          cat <<EOF > /tmp/r-android-clang
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt")]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CC_BIN", ["$CC_BIN", *extra, *args, *tail])
+          EOF
+          cat <<EOF > /tmp/r-android-clang++
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt")]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CXX_BIN", ["$CXX_BIN", *extra, *args, *tail])
+          EOF
+          chmod +x /tmp/r-android-clang /tmp/r-android-clang++
+
+          curl -fSL --retry 3 "https://github.com/mzakharo/android-gfortran/releases/download/r21e/gcc-arm64-linux-x86_64.tar.bz2" -o /tmp/android-gfortran.tar.bz2
+          mkdir -p "$HOME/android-gfortran"
+          tar -xjf /tmp/android-gfortran.tar.bz2 -C "$HOME/android-gfortran"
+          rm -f /tmp/android-gfortran.tar.bz2
+          FC_BIN="$(find "$HOME/android-gfortran" -type f -name 'aarch64-linux-android-gfortran' | head -n1)"
+          GF_LIB_DIR="$(dirname "$(find "$HOME/android-gfortran" -name 'libgfortran.a' | head -n1)")"
+
+          echo "NDK_TOOLCHAIN=$NDK_TOOLCHAIN" >> $GITHUB_ENV
+          echo "TOOLCHAIN_WRAPPER_CC=/tmp/r-android-clang" >> $GITHUB_ENV
+          echo "TOOLCHAIN_WRAPPER_CXX=/tmp/r-android-clang++" >> $GITHUB_ENV
+          echo "FC=$FC_BIN" >> $GITHUB_ENV
+          echo "GFORTRAN_LIBDIR=$GF_LIB_DIR" >> $GITHUB_ENV
+
+      - name: Restore cached R dependencies
+        id: cache-r-deps
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/r-deps
+          key: r-deps-api28-v1-${{ hashFiles('scripts/build_r_deps.sh') }}
+
+      - name: Build R static dependencies
+        run: bash scripts/build_r_deps.sh
+
+      - name: Save R dependencies cache
+        if: steps.cache-r-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/r-deps
+          key: r-deps-api28-v1-${{ hashFiles('scripts/build_r_deps.sh') }}
+
+      - name: Build R $R_VER for aarch64-linux-android
+        run: |
+          DEPS="$HOME/r-deps"
+          DIST="$HOME/r-android-dist"
+          mkdir -p /tmp/r-src "$DIST"
+          cd /tmp/r-src
+          curl -fSL --retry 3 "https://cran.r-project.org/src/base/R-4/R-${R_VER}.tar.gz" -o R.tar.gz
+          tar -xzf R.tar.gz
+          cd "R-${R_VER}"
+
+          # Build host R first (needed during cross-compile to byte-compile base packages)
+          mkdir -p build-host && cd build-host
+          ../configure --without-x --without-recommended-packages --disable-java --without-ICU \
+            --with-readline=no --disable-openmp
+          make -j"$(nproc)"
+          cd ..
+
+          # Cross-compile R for aarch64-linux-android
+          mkdir -p build-android && cd build-android
+          export CC="$TOOLCHAIN_WRAPPER_CC"
+          export CXX="$TOOLCHAIN_WRAPPER_CXX"
+          export F77="$FC"
+          export FC="$FC"
+          export AR="$NDK_TOOLCHAIN/bin/llvm-ar"
+          export RANLIB="$NDK_TOOLCHAIN/bin/llvm-ranlib"
+          export STRIP="$NDK_TOOLCHAIN/bin/llvm-strip"
+          export CFLAGS="-O2 -fPIC -mno-outline-atomics -I$DEPS/include"
+          export CXXFLAGS="-O2 -fPIC -mno-outline-atomics -I$DEPS/include"
+          export FFLAGS="-O2 -fPIC"
+          export CPPFLAGS="-I$DEPS/include"
+          export LDFLAGS="-L$DEPS/lib -L$GFORTRAN_LIBDIR -Wl,-rpath,\$ORIGIN/../lib -Wl,-rpath,\$ORIGIN/../../lib"
+          export LIBS="-lgfortran -ltinfo -lssl -lcrypto -lz -lm"
+
+          ../configure \
+            --host=aarch64-linux-android \
+            --prefix=/usr \
+            --enable-R-shlib \
+            --without-x \
+            --without-tcltk \
+            --without-aqua \
+            --without-recommended-packages \
+            --without-ICU \
+            --disable-java \
+            --disable-nls \
+            --with-blas="-lopenblas" \
+            --with-lapack="-lopenblas" \
+            r_cv_header_zlib_h=yes \
+            r_cv_have_bzlib=yes \
+            r_cv_have_lzma=yes \
+            r_cv_have_pcre2=yes \
+            r_cv_have_curl728=yes \
+            r_cv_have_curl_https=yes \
+            r_cv_working_mktime=yes \
+            r_cv_func_calloc_works=yes \
+            r_cv_func_malloc_works=yes \
+            r_cv_prog_fc_r_works=yes \
+            ac_cv_func_mmap_fixed_mapped=yes \
+            r_cv_zlibsok=yes
+
+          # Use host R_EXE for building base library docs/bytecode
+          make -j"$(nproc)" R_EXE="/tmp/r-src/R-${R_VER}/build-host/bin/R"
+          make install DESTDIR="$DIST"
+
+          find "$DIST" -type f \( -name "*.so*" -o -path "*/bin/exec/*" \) -exec "$STRIP" --strip-unneeded {} + 2>/dev/null || true
+          file "$DIST/usr/lib/R/bin/exec/R"
+          tar -czf "$HOME/r-${R_VER}-aarch64-linux-android.tar.gz" -C "$DIST" .
+          ls -lh "$HOME/r-${R_VER}-aarch64-linux-android.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r-aarch64-android
+          path: ~/r-*-aarch64-linux-android.tar.gz
+
+      - name: Publish R to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="r-${R_VER}-android-arm64"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$HOME/r-${R_VER}-aarch64-linux-android.tar.gz" --clobber -R "${{ github.repository }}"
+          else
+            gh release create "$TAG" "$HOME/r-${R_VER}-aarch64-linux-android.tar.gz" \
+              -R "${{ github.repository }}" \
+              --title "GNU R $R_VER for Android ARM64" \
+              --notes "Cross-compiled GNU R $R_VER (OpenBLAS + LAPACK + PCRE2 + curl + zlib + bzip2 + xz + readline) for aarch64-linux-android (API 28+)."
+          fi
