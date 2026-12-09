@@ -103,6 +103,7 @@ jobs:
           curl -fSL --retry 3 "https://cran.r-project.org/src/base/R-4/R-${R_VER}.tar.gz" -o R.tar.gz
           tar -xzf R.tar.gz
           cd "R-${R_VER}"
+          sed -i 's/#[[:space:]]*error SIZE_MAX is required for C99/# define SIZE_MAX 18446744073709551615UL/' src/include/Defn.h
 
           # Build host R first (needed during cross-compile to byte-compile base packages)
           mkdir -p build-host && cd build-host
