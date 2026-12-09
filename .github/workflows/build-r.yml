@@ -152,6 +152,10 @@ jobs:
             ac_cv_lib_bz2_BZ2_bzlibVersion=yes \
             r_cv_have_lzma=yes \
             r_cv_have_pcre2=yes \
+            r_cv_have_pcre2_utf=yes \
+            r_cv_pcre2_utf=yes \
+            r_cv_pcre2_unicode=yes \
+            r_cv_have_pcre2_unicode=yes \
             r_cv_have_curl728=yes \
             r_cv_have_curl_https=yes \
             r_cv_working_mktime=yes \
@@ -164,7 +168,9 @@ jobs:
           set -e
           if [ "$RC" -ne 0 ]; then
             echo "=== CONFIG.LOG ERROR ==="
-            grep -B 5 -A 25 "rl_callback_read_char" config.log || grep -B 20 -A 5 "configure: error:" config.log || tail -n 120 config.log
+            grep -B 20 -A 5 "configure: error:" config.log || tail -n 120 config.log
+            echo "=== PCRE2 IN CONFIGURE ==="
+            grep -B 5 -A 25 "if PCRE2 has Unicode support" ../configure || true
             exit "$RC"
           fi
 
