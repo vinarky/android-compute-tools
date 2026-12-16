@@ -44,7 +44,7 @@ jobs:
           curl -fSL --retry 3 "https://ftpmirror.gnu.org/m4/m4-${M4_VER}.tar.xz" -o m4.tar.xz
           tar -xJf m4.tar.xz && cd "m4-${M4_VER}"
           CC=/tmp/ndkc AR="$NDK/bin/llvm-ar" RANLIB="$NDK/bin/llvm-ranlib" \
-            CFLAGS="-O2 -fPIC -mno-outline-atomics" \
+            CFLAGS="-O2 -fPIC -mno-outline-atomics -D__USE_FORTIFY_LEVEL=0" \
             gl_cv_func_working_mkstemp=yes \
             ./configure --host=aarch64-linux-android --prefix=/usr --disable-nls
           make -j"$(nproc)"
