@@ -1,0 +1,64 @@
+name: Build Android GNU M4
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-m4:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_API: "28"
+      M4_VER: "1.4.19"
+    steps:
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl xz-utils python3 file
+
+      - name: Build GNU M4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NDK="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CC_BIN="$NDK/bin/aarch64-linux-android${ANDROID_API}-clang"
+          API_LIB="$NDK/sysroot/usr/lib/aarch64-linux-android/${ANDROID_API}"
+          RT_LIB="$($CC_BIN --print-libgcc-file-name)"
+          cat <<EOF > /tmp/ndkc
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt") and not a.startswith("--target=")]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args and "-r" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CC_BIN", ["$CC_BIN", *extra, *args, *tail])
+          EOF
+          chmod +x /tmp/ndkc
+
+          mkdir -p /tmp/m4b "$HOME/out"
+          cd /tmp/m4b
+          curl -fSL --retry 3 "https://ftpmirror.gnu.org/m4/m4-${M4_VER}.tar.xz" -o m4.tar.xz
+          tar -xJf m4.tar.xz && cd "m4-${M4_VER}"
+          CC=/tmp/ndkc AR="$NDK/bin/llvm-ar" RANLIB="$NDK/bin/llvm-ranlib" \
+            CFLAGS="-O2 -fPIC -mno-outline-atomics" \
+            gl_cv_func_working_mkstemp=yes \
+            ./configure --host=aarch64-linux-android --prefix=/usr --disable-nls
+          make -j"$(nproc)"
+          cp src/m4 "$HOME/out/m4"
+          "$NDK/bin/llvm-strip" "$HOME/out/m4"
+          file "$HOME/out/m4"
+          ls -lh "$HOME/out"
+
+          TAG="m4-${M4_VER}-android-arm64"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$HOME/out/m4" --clobber -R "${{ github.repository }}"
+          else
+            gh release create "$TAG" "$HOME/out/m4" \
+              -R "${{ github.repository }}" \
+              --title "GNU M4 ${M4_VER} for Android ARM64" \
+              --notes "Cross-compiled GNU M4 ${M4_VER} for aarch64-linux-android (API 28+)."
+          fi
