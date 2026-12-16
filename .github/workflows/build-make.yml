@@ -57,9 +57,9 @@ jobs:
           }
           #endif
           EOF
-          CC=/tmp/ndkc AR="$NDK/bin/llvm-ar" RANLIB="$NDK/bin/llvm-ranlib" CFLAGS="-O2 -fPIC -mno-outline-atomics -include /tmp/make_android_compat.h" \
+          CC=/tmp/ndkc AR="$NDK/bin/llvm-ar" RANLIB="$NDK/bin/llvm-ranlib" CFLAGS="-O2 -fPIC -mno-outline-atomics" \
             ./configure --host=aarch64-linux-android --prefix=/usr --disable-nls
-          make -j"$(nproc)"
+          make -j"$(nproc)" CFLAGS="-O2 -fPIC -mno-outline-atomics -include /tmp/make_android_compat.h"
           cp make "$HOME/out/make"
           "$NDK/bin/llvm-strip" "$HOME/out/make"
           cp "$RT_LIB" "$HOME/out/libclang_rt.builtins.a"
