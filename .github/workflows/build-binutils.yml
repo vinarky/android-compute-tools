@@ -1,0 +1,82 @@
+name: Build Android GNU Binutils
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-binutils:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_API: "28"
+      BINUTILS_VER: "2.44"
+    steps:
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl xz-utils python3 file texinfo bison flex
+
+      - name: Build GNU Binutils (nm, strip, objdump, strings, readelf, size)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NDK="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CC_BIN="$NDK/bin/aarch64-linux-android${ANDROID_API}-clang"
+          API_LIB="$NDK/sysroot/usr/lib/aarch64-linux-android/${ANDROID_API}"
+          RT_LIB="$($CC_BIN --print-libgcc-file-name)"
+          cat <<EOF > /tmp/ndkc
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt") and not a.startswith("--target=")]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args and "-r" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CC_BIN", ["$CC_BIN", *extra, *args, *tail])
+          EOF
+          chmod +x /tmp/ndkc
+
+          mkdir -p /tmp/bu "$HOME/out"
+          cd /tmp/bu
+          curl -fSL --retry 3 "https://ftpmirror.gnu.org/binutils/binutils-${BINUTILS_VER}.tar.xz" -o binutils.tar.xz
+          tar -xJf binutils.tar.xz
+          mkdir build && cd build
+          CC=/tmp/ndkc AR="$NDK/bin/llvm-ar" RANLIB="$NDK/bin/llvm-ranlib" \
+            CFLAGS="-O2 -fPIC -mno-outline-atomics -D__USE_FORTIFY_LEVEL=0" \
+            ../binutils-${BINUTILS_VER}/configure \
+              --host=aarch64-linux-android \
+              --target=aarch64-linux-android \
+              --prefix=/usr \
+              --disable-nls \
+              --disable-werror \
+              --disable-gdb \
+              --disable-gdbserver \
+              --disable-gprof \
+              --disable-gprofng \
+              --disable-gold \
+              --disable-ld \
+              --disable-gas \
+              --disable-sim
+          make -j"$(nproc)" all-binutils
+          cp binutils/nm-new "$HOME/out/nm"
+          cp binutils/strip-new "$HOME/out/strip"
+          cp binutils/objdump "$HOME/out/objdump"
+          cp binutils/strings "$HOME/out/strings"
+          cp binutils/readelf "$HOME/out/readelf"
+          cp binutils/size "$HOME/out/size"
+          "$NDK/bin/llvm-strip" "$HOME/out/"*
+          file "$HOME/out/"*
+          ls -lh "$HOME/out"
+
+          TAG="binutils-${BINUTILS_VER}-android-arm64"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$HOME/out/"* --clobber -R "${{ github.repository }}"
+          else
+            gh release create "$TAG" "$HOME/out/"* \
+              -R "${{ github.repository }}" \
+              --title "GNU Binutils ${BINUTILS_VER} for Android ARM64" \
+              --notes "Cross-compiled nm, strip, objdump, strings, readelf, size for aarch64-linux-android (API 28+)."
+          fi
