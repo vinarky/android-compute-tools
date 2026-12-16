@@ -1,0 +1,63 @@
+name: Build Android Make & Clang Builtins
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-make:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_API: "28"
+      MAKE_VER: "4.4.1"
+    steps:
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl xz-utils python3 file
+
+      - name: Build GNU Make and grab NDK clang_rt builtins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NDK="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CC_BIN="$NDK/bin/aarch64-linux-android${ANDROID_API}-clang"
+          API_LIB="$NDK/sysroot/usr/lib/aarch64-linux-android/${ANDROID_API}"
+          RT_LIB="$($CC_BIN --print-libgcc-file-name)"
+          cat <<EOF > /tmp/ndkc
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a not in ("-lgcc", "-lpthread", "-lrt") and not a.startswith("--target=")]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args and "-r" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CC_BIN", ["$CC_BIN", *extra, *args, *tail])
+          EOF
+          chmod +x /tmp/ndkc
+
+          mkdir -p /tmp/m "$HOME/out"
+          cd /tmp/m
+          curl -fSL --retry 3 "https://ftpmirror.gnu.org/make/make-${MAKE_VER}.tar.gz" -o make.tar.gz
+          tar -xzf make.tar.gz && cd "make-${MAKE_VER}"
+          CC=/tmp/ndkc AR="$NDK/bin/llvm-ar" RANLIB="$NDK/bin/llvm-ranlib" CFLAGS="-O2 -fPIC -mno-outline-atomics" \
+            ./configure --host=aarch64-linux-android --prefix=/usr --disable-nls
+          make -j"$(nproc)"
+          cp make "$HOME/out/make"
+          "$NDK/bin/llvm-strip" "$HOME/out/make"
+          cp "$RT_LIB" "$HOME/out/libclang_rt.builtins.a"
+          file "$HOME/out/make"
+          ls -lh "$HOME/out"
+
+          TAG="make-4.4.1-android-arm64"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$HOME/out/make" "$HOME/out/libclang_rt.builtins.a" --clobber -R "${{ github.repository }}"
+          else
+            gh release create "$TAG" "$HOME/out/make" "$HOME/out/libclang_rt.builtins.a" \
+              -R "${{ github.repository }}" \
+              --title "GNU Make 4.4.1 + clang_rt.builtins for Android ARM64" \
+              --notes "Cross-compiled GNU Make 4.4.1 and NDK r30 libclang_rt.builtins.a for aarch64-linux-android (API 28+)."
+          fi
