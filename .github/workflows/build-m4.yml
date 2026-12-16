@@ -47,7 +47,8 @@ jobs:
             CFLAGS="-O2 -fPIC -mno-outline-atomics -D__USE_FORTIFY_LEVEL=0" \
             gl_cv_func_working_mkstemp=yes \
             ./configure --host=aarch64-linux-android --prefix=/usr --disable-nls
-          make -j"$(nproc)"
+          make -j"$(nproc)" -C lib
+          make -j"$(nproc)" -C src
           cp src/m4 "$HOME/out/m4"
           "$NDK/bin/llvm-strip" "$HOME/out/m4"
           file "$HOME/out/m4"
