@@ -41,33 +41,40 @@ jobs:
           cat <<EOF > /tmp/tectonic-android-clang
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          drop = {"-lgcc", "-lc++_shared", "-lc++", "-lstdc++"}
+          args = [a for a in sys.argv[1:] if a not in drop]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
-              extra.append("-L$API_LIB")
+              extra.extend(["-nostdlib++", "-Wl,-z,max-page-size=16384", "-L$API_LIB"])
               tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
           os.execv("$CC_BIN", ["$CC_BIN", *extra, *args, *tail])
           EOF
           cat <<EOF > /tmp/tectonic-android-clang++
           #!/usr/bin/env python3
           import os, sys
-          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          drop = {"-lgcc", "-lc++_shared", "-lc++", "-lstdc++"}
+          args = [a for a in sys.argv[1:] if a not in drop]
           extra = ["-mno-outline-atomics"]
           tail = []
           if "-c" not in args and "-E" not in args and "-S" not in args:
-              extra.append("-L$API_LIB")
+              extra.extend(["-nostdlib++", "-Wl,-z,max-page-size=16384", "-L$API_LIB"])
               tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
           os.execv("$CXX_BIN", ["$CXX_BIN", *extra, *args, *tail])
           EOF
           chmod +x /tmp/tectonic-android-clang /tmp/tectonic-android-clang++
 
-          # Fast C/C++ -nodefaultlibs link sanity check
+          # Fast C++ static link sanity check (without -nodefaultlibs, matching Cargo)
           echo '#include <iostream>
           int main() { std::cout << "ok" << std::endl; return 0; }' > /tmp/t_check.cpp
           /tmp/tectonic-android-clang++ -c /tmp/t_check.cpp -o /tmp/t_check.o
-          /tmp/tectonic-android-clang++ /tmp/t_check.o -nodefaultlibs -o /tmp/t_check
+          /tmp/tectonic-android-clang++ /tmp/t_check.o -o /tmp/t_check
           file /tmp/t_check
+          readelf -d /tmp/t_check | grep NEEDED
+          if readelf -d /tmp/t_check | grep -q "libc++_shared.so"; then
+              echo "ERROR: sanity check binary still links libc++_shared.so!"
+              exit 1
+          fi
           rm -f /tmp/t_check.cpp /tmp/t_check.o /tmp/t_check
 
           echo "NDK_TOOLCHAIN=$NDK_TOOLCHAIN" >> $GITHUB_ENV
@@ -130,6 +137,11 @@ jobs:
           "$NDK_TOOLCHAIN/bin/llvm-strip" --strip-unneeded "$HOME/tectonic-dist/bin/tectonic"
           file "$HOME/tectonic-dist/bin/tectonic"
           readelf -d "$HOME/tectonic-dist/bin/tectonic" | grep NEEDED || true
+          if readelf -d "$HOME/tectonic-dist/bin/tectonic" | grep -q "libc++_shared.so"; then
+            echo "ERROR: tectonic still depends on libc++_shared.so!"
+            exit 1
+          fi
+          readelf -l "$HOME/tectonic-dist/bin/tectonic" | grep -A1 "LOAD" | head -n 6
           cd "$HOME/tectonic-dist"
           tar -czf "$HOME/tectonic-aarch64-linux-android.tar.gz" .
           ls -lh "$HOME/tectonic-aarch64-linux-android.tar.gz"
