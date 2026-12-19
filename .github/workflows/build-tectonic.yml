@@ -112,6 +112,15 @@ jobs:
           DEPS="$HOME/tectonic-deps"
           git clone --depth 1 --branch "$TECTONIC_TAG" https://github.com/tectonic-typesetting/tectonic.git /tmp/tectonic-src
           cd /tmp/tectonic-src
+          # Switch reqwest from rustls-platform-verifier (panics in standalone Android CLI without JNI) to OpenSSL native-tls
+          python3 -c '
+          p = "crates/geturl/Cargo.toml"
+          s = open(p).read()
+          old = "reqwest = { version = \"0.13\", optional = true, features = [\"blocking\"] }"
+          new = "reqwest = { version = \"0.13\", optional = true, default-features = false, features = [\"blocking\", \"native-tls\"] }"
+          assert old in s, f"Expected {old!r} in {p}"
+          open(p, "w").write(s.replace(old, new, 1))
+          '
           export CC_aarch64_linux_android="$TOOLCHAIN_WRAPPER_CC"
           export CXX_aarch64_linux_android="$TOOLCHAIN_WRAPPER_CXX"
           export AR_aarch64_linux_android="$NDK_TOOLCHAIN/bin/llvm-ar"
